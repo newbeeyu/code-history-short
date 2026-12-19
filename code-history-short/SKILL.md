@@ -13,10 +13,32 @@ description: 用代码一笔一笔画出竖屏历史动画短片（60–90 秒�
 
 只有 Claude Code 要付费，其他全免费。开工时先检查这些是否装好，没装就装，装完每个跑一下：
 
-- Python，以及 numpy、opencv-python、Pillow、resvg_py、edge-tts
+- Python，以及 numpy、Pillow、resvg_py、edge-tts（`pip install numpy pillow resvg_py edge-tts`；做复杂分层时再加 opencv-python）
 - ffmpeg（合成视频）
 - yt-dlp（把用户指定的样片存到本地研究，只研究，不搬运）
 - 配乐：incompetech（Kevin MacLeod，CC BY，发布时简介里要署名）；音效：Kenney、OpenGameArt 的 CC0 音效包
+
+## 代码模板
+
+`scripts/` 里有一套能直接跑的最小模板，开工先在用户电脑上跑一遍，确认工具都好用：
+
+```bash
+cd scripts
+python voice.py      # 配音，导出 out/voice.wav 和逐词时间 out/words.json
+python draw.py       # 画一个人物，导出 out/character.png
+python render.py     # 按逐词时间切镜头、推镜头、出字幕，合成 out/demo.mp4
+```
+
+- `script_example.py`：旁白，一句一行，带停顿和中文对照。换故事只改这里。
+- `voice.py`：edge-tts 配音，逐词时间是后面一切对齐的依据。
+- `draw.py`：画风规矩写在代码里（线宽一致、纯色、白圆眼、红长鼻、短线堆胡子）。新人物照 `major()` 的写法加函数。
+- `render.py`：`SHOTS` 是镜头表，每个镜头落在一个词上，写一句为什么这么动；镜头动到位后停住。
+
+模板只是骨架。正式做片时按下面 8 步，在模板上一点点加人物、场景和镜头。
+
+## 完整例子
+
+[references/example-emu.md](references/example-emu.md) 是一条做完的 76 秒成片：一句话反转、开工前 4 个问题的回答、逐句旁白、分镜表、要画的东西和史实核对。写新故事时照这个格式出。
 
 ## 8 步流程
 
