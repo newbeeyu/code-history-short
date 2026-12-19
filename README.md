@@ -22,11 +22,14 @@
 
 ## 安装
 
-把 `code-history-short` 文件夹复制到 Claude Code 的 skills 目录：
+下载这个仓库，把里面的 `code-history-short` 文件夹复制到 Claude Code 的 skills 目录：
 
 ```bash
-cp -r code-history-short ~/.claude/skills/
+git clone https://github.com/LHNEWBEE/code-history-short.git
+cp -r code-history-short/code-history-short ~/.claude/skills/
 ```
+
+不会用 git 的话：点页面上绿色的 Code 按钮 → Download ZIP，解压后把里面的 `code-history-short` 文件夹放进 `~/.claude/skills/`。
 
 然后在 Claude Code 里说一句：
 
