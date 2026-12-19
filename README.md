@@ -25,7 +25,7 @@
 下载这个仓库，把里面的 `code-history-short` 文件夹复制到 Claude Code 的 skills 目录：
 
 ```bash
-git clone https://github.com/LHNEWBEE/code-history-short.git
+git clone https://github.com/newbeeyu/code-history-short.git
 cp -r code-history-short/code-history-short ~/.claude/skills/
 ```
 
