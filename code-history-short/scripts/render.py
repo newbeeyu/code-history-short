@@ -2,14 +2,17 @@
 
     python voice.py && python render.py     # -> out/demo.mp4 (1080x1920, 24 fps)
 
-Shows the three basic moves: cut on a word, camera move that settles and
-holds, and big captions that pop two or three words at a time.
+Shows the basics: cut on a word, near and far layers that move differently,
+a camera that settles before the joke lands, and big captions that pop two or
+three words at a time. If out/mix.wav exists (python mix.py) it is used as sound.
 Use it as the skeleton for your own shots.
 """
-import io, json, subprocess
+import io, json, os, subprocess
+from concurrent.futures import ProcessPoolExecutor
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
-from draw import W, H, background, major, svg, to_png
+from camera import layered, path, report
+from draw import INK, W, H, background, major, to_png
 from script_example import LINES
 
 FPS = 24
@@ -23,26 +26,37 @@ def at(word, n=0):
     return hits[n]
 
 
-def ease(u):
-    u = min(1, max(0, u))
-    return u * u * (3 - 2 * u)
+def wheat(seed=3):
+    """Near layer: a few stalks close to the lens. They rush past when the camera moves."""
+    rng = np.random.default_rng(seed); o = ''
+    for x in (-60, 40, 130, 930, 1030, 1150):
+        lean, top = rng.uniform(-40, 40), rng.uniform(1180, 1420)
+        o += f'<path d="M{x} 2300 Q{x} {top + 300:.0f} {x + lean:.0f} {top:.0f}" fill="none" stroke="{INK}" stroke-width="15"/>'
+        o += f'<path d="M{x} 2300 Q{x} {top + 300:.0f} {x + lean:.0f} {top:.0f}" fill="none" stroke="#e8b84a" stroke-width="8"/>'
+        o += ''.join(f'<ellipse cx="{x + lean + s * 17:.0f}" cy="{top + 28 * k:.0f}" rx="13" ry="22" transform="rotate({s * 24} {x + lean + s * 17:.0f} {top + 28 * k:.0f})" '
+                     f'fill="#f3cf6b" stroke="{INK}" stroke-width="3.5"/>' for k in range(6) for s in (-1, 1))
+    return o
 
 
-def move(t, t0, t1, a, b):
-    """Camera from a to b between t0 and t1, then hold still (gives the joke time)."""
-    u = ease((t - t0) / (t1 - t0))
-    return tuple(p + (q - p) * u for p, q in zip(a, b))
+B1, TWO = at('birds', 1), at('Two')
 
-
-# Shot list: each shot starts on a word and says why the camera moves.
+# Shot list: (start, when the joke lands, why the camera does this, camera, how much he smiles).
+# Every shot starts on a word. Write the reason first; if there is none, drop the move.
 SHOTS = [
-    (0.0,           'slow push in: we meet the proud major',
-     lambda t: svg(background() + major(grin=.3), move(t, 0, 2.5, (540, 1000, 1.0, 0), (540, 1020, 1.15, 0)))),
-    (at('birds', 1), 'crash zoom to the face: the punchline',
-     lambda t: svg(background() + major(grin=0), move(t, at('birds', 1), at('birds', 1) + .35, (540, 1020, 1.15, 0), (540, 1230, 2.0, -4)))),
-    (at('Two'),     'wide and level again: back to his plan',
-     lambda t: svg(background() + major(grin=1), move(t, at('Two'), at('Two') + 1.2, (540, 1000, .9, 0), (540, 980, 1.0, 0)))),
+    (0.0, None, 'peek at him from inside the wheat, then rise: he looks like a hero',
+     lambda t: path(t, [(0, (430, 1180, .92, 0)), (2.6, (540, 1000, 1.12, 0))]), .3),
+    (B1, B1 + .35, 'crash zoom to the face: the punchline is that he has no answer',
+     lambda t: path(t, [(B1, (540, 1020, 1.15, 0)), (B1 + .3, (540, 1230, 2.0, -4)), (END, (540, 1230, 2.1, -4))]), 0),
+    (TWO, None, 'wide and level again: back in his own world, everything in order',
+     lambda t: path(t, [(TWO, (640, 1040, .88, 0)), (TWO + 1.6, (540, 980, 1.0, 0)), (END, (540, 980, 1.05, 0))]), 1),
 ]
+SKY, WHEAT = background(), wheat()
+
+
+def picture(t):
+    """The drawing at time t: sky far away, the major in the middle, wheat near the lens."""
+    _, _, _, cam, grin = [s for s in SHOTS if s[0] <= t][-1]
+    return layered([(2.5, SKY), (1.0, major(grin=grin)), (.55, WHEAT)], cam(t))
 
 
 def plain(x):
@@ -81,8 +95,7 @@ CAPS = captions()
 
 
 def frame(t):
-    shot = [s for s in SHOTS if s[0] <= t][-1]
-    img = Image.open(io.BytesIO(to_png(shot[2](t)))).convert('RGB')
+    img = Image.open(io.BytesIO(to_png(picture(t)))).convert('RGB')
     live = [c for c in CAPS if c[0] <= t < c[1]]
     if live:                                             # newest caption wins; yellow, low on screen, clear of faces
         s, e, text = live[-1]
@@ -92,15 +105,25 @@ def frame(t):
     return img
 
 
-ff = subprocess.Popen(['ffmpeg', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{W}x{H}', '-r', str(FPS),
-                       '-i', '-', '-i', 'out/voice.wav', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '18',
-                       '-af', 'apad', '-c:a', 'aac', '-b:a', '192k', '-t', f'{END:.2f}', 'out/demo.mp4'], stdin=subprocess.PIPE)
-n = int(END * FPS)
-for i in range(n):
-    ff.stdin.write(np.asarray(frame(i / FPS)).tobytes())
-    if i % FPS == 0:
-        print(f'\r{i / FPS:.0f}/{END:.0f} s', end='', flush=True)
-ff.stdin.close(); ff.wait()
-print('\nout/demo.mp4')
-for s in SHOTS:
-    print(f'  {s[0]:5.2f}s  {s[1]}')
+def main():
+    report([s[:4] for s in SHOTS], END)                                 # read this before spending time on rendering
+    sound = 'out/mix.wav' if os.path.exists('out/mix.wav') and os.path.getmtime('out/mix.wav') >= os.path.getmtime('out/voice.wav') else 'out/voice.wav'
+    ff = subprocess.Popen(['ffmpeg', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{W}x{H}', '-r', str(FPS),
+                           '-i', '-', '-i', sound, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '18',
+                           '-af', 'apad', '-c:a', 'aac', '-b:a', '192k', '-t', f'{END:.2f}', 'out/demo.mp4'], stdin=subprocess.PIPE)
+    n = int(END * FPS)
+    with ProcessPoolExecutor() as pool:                   # draw several pictures at once
+        for i, raw in enumerate(pool.map(pixels, range(n), chunksize=4)):
+            ff.stdin.write(raw)
+            if i % FPS == 0:
+                print(f'\r{i / FPS:.0f}/{END:.0f} s', end='', flush=True)
+    ff.stdin.close(); ff.wait()
+    print(f'\nout/demo.mp4  (sound: {sound})')
+
+
+def pixels(i):
+    return np.asarray(frame(i / FPS)).tobytes()
+
+
+if __name__ == '__main__':
+    main()
